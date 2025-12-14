@@ -2,7 +2,6 @@ import express from "express";
 import cors from "cors";
 import pkg from "pg";
 import dotenv from "dotenv";
-import bcrypt from "bcrypt";
 
 dotenv.config();
 const { Pool } = pkg;
@@ -23,15 +22,6 @@ const pool = new Pool({
 // CREAR TABLAS
 // =====================
 async function crearTablas() {
-
-  // USUARIOS
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS usuarios (
-      id SERIAL PRIMARY KEY,
-      usuario VARCHAR(100) UNIQUE NOT NULL,
-      password VARCHAR(255) NOT NULL
-    )
-  `);
 
   // PROCESOS
   await pool.query(`
@@ -84,58 +74,26 @@ async function crearTablas() {
 crearTablas().catch(console.error);
 
 // =====================
-// LOGIN SENCILLO
+// LOGIN SENCILLO (USUARIO FIJO)
 // =====================
-app.post("/login", async (req, res) => {
-  try {
-    const { usuario, password } = req.body;
+const USER = "admin";
+const PASS = "1234";
 
-    const result = await pool.query(
-      "SELECT * FROM usuarios WHERE usuario=$1",
-      [usuario]
-    );
+app.post("/login", (req, res) => {
+  const { usuario, password } = req.body;
 
-    if (result.rows.length === 0) {
-      return res.json({ ok: false, mensaje: "Usuario no existe" });
-    }
-
-    const user = result.rows[0];
-    const valido = await bcrypt.compare(password, user.password);
-
-    if (!valido) {
-      return res.json({ ok: false, mensaje: "Contraseña incorrecta" });
-    }
-
-    res.json({
+  if (usuario === USER && password === PASS) {
+    return res.json({
       ok: true,
       mensaje: "Login correcto",
-      usuario: user.usuario
+      usuario
     });
-
-  } catch (error) {
-    res.json({ ok: false, mensaje: "Error del servidor" });
   }
-});
 
-// =====================
-// CREAR USUARIO (UNA SOLA VEZ)
-// =====================
-app.post("/usuarios", async (req, res) => {
-  try {
-    const { usuario, password } = req.body;
-
-    const hash = await bcrypt.hash(password, 10);
-
-    const result = await pool.query(
-      "INSERT INTO usuarios (usuario, password) VALUES ($1,$2) RETURNING usuario",
-      [usuario, hash]
-    );
-
-    res.json({ mensaje: "Usuario creado ✅", usuario: result.rows[0].usuario });
-
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
+  res.json({
+    ok: false,
+    mensaje: "Usuario o contraseña incorrectos"
+  });
 });
 
 // =====================
