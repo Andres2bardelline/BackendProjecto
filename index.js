@@ -84,7 +84,7 @@ async function crearTablas() {
 crearTablas().catch(console.error);
 
 // =====================
-// LOGIN
+// LOGIN SENCILLO
 // =====================
 app.post("/login", async (req, res) => {
   try {
@@ -96,29 +96,29 @@ app.post("/login", async (req, res) => {
     );
 
     if (result.rows.length === 0) {
-      return res.status(401).json({ error: "Usuario no encontrado" });
+      return res.json({ ok: false, mensaje: "Usuario no existe" });
     }
 
     const user = result.rows[0];
-
     const valido = await bcrypt.compare(password, user.password);
 
     if (!valido) {
-      return res.status(401).json({ error: "Contraseña incorrecta" });
+      return res.json({ ok: false, mensaje: "Contraseña incorrecta" });
     }
 
     res.json({
-      mensaje: "Login correcto ✅",
+      ok: true,
+      mensaje: "Login correcto",
       usuario: user.usuario
     });
 
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.json({ ok: false, mensaje: "Error del servidor" });
   }
 });
 
 // =====================
-// CREAR USUARIO (solo una vez)
+// CREAR USUARIO (UNA SOLA VEZ)
 // =====================
 app.post("/usuarios", async (req, res) => {
   try {
@@ -131,7 +131,7 @@ app.post("/usuarios", async (req, res) => {
       [usuario, hash]
     );
 
-    res.json({ mensaje: "Usuario creado ✅", user: result.rows[0] });
+    res.json({ mensaje: "Usuario creado ✅", usuario: result.rows[0].usuario });
 
   } catch (error) {
     res.status(500).json({ error: error.message });
