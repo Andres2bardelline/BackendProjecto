@@ -2,6 +2,7 @@ import express from "express";
 import cors from "cors";
 import pkg from "pg";
 import dotenv from "dotenv";
+import bcrypt from "bcrypt";
 
 dotenv.config();
 const { Pool } = pkg;
@@ -22,6 +23,15 @@ const pool = new Pool({
 // CREAR TABLAS
 // =====================
 async function crearTablas() {
+
+  // USUARIOS
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS usuarios (
+      id SERIAL PRIMARY KEY,
+      usuario VARCHAR(100) UNIQUE NOT NULL,
+      password VARCHAR(255) NOT NULL
+    )
+  `);
 
   // PROCESOS
   await pool.query(`
@@ -55,7 +65,7 @@ async function crearTablas() {
     )
   `);
 
-  // CITAS (SIN NUMERO)
+  // CITAS
   await pool.query(`
     CREATE TABLE IF NOT EXISTS citas (
       id SERIAL PRIMARY KEY,
@@ -69,32 +79,64 @@ async function crearTablas() {
 }
 
 // =====================
-// LIMPIAR COLUMNA "numero"
-// =====================
-async function limpiarTablaCitas() {
-  try {
-    const check = await pool.query(`
-      SELECT column_name
-      FROM information_schema.columns
-      WHERE table_name = 'citas'
-      AND column_name = 'numero'
-    `);
-
-    if (check.rows.length > 0) {
-      await pool.query(`ALTER TABLE citas DROP COLUMN numero`);
-      console.log("🧹 Columna 'numero' eliminada de citas");
-    }
-  } catch (error) {
-    console.error("Error limpiando tabla citas:", error.message);
-  }
-}
-
-// =====================
 // INICIALIZAR DB
 // =====================
-crearTablas()
-  .then(limpiarTablaCitas)
-  .catch(console.error);
+crearTablas().catch(console.error);
+
+// =====================
+// LOGIN
+// =====================
+app.post("/login", async (req, res) => {
+  try {
+    const { usuario, password } = req.body;
+
+    const result = await pool.query(
+      "SELECT * FROM usuarios WHERE usuario=$1",
+      [usuario]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(401).json({ error: "Usuario no encontrado" });
+    }
+
+    const user = result.rows[0];
+
+    const valido = await bcrypt.compare(password, user.password);
+
+    if (!valido) {
+      return res.status(401).json({ error: "Contraseña incorrecta" });
+    }
+
+    res.json({
+      mensaje: "Login correcto ✅",
+      usuario: user.usuario
+    });
+
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// =====================
+// CREAR USUARIO (solo una vez)
+// =====================
+app.post("/usuarios", async (req, res) => {
+  try {
+    const { usuario, password } = req.body;
+
+    const hash = await bcrypt.hash(password, 10);
+
+    const result = await pool.query(
+      "INSERT INTO usuarios (usuario, password) VALUES ($1,$2) RETURNING usuario",
+      [usuario, hash]
+    );
+
+    res.json({ mensaje: "Usuario creado ✅", user: result.rows[0] });
+
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
 
 // =====================
 // PROCESOS
@@ -158,98 +200,53 @@ app.post("/ventas", async (req, res) => {
 });
 
 app.get("/ventas", async (_, res) => {
-  try {
-    const ventasResult = await pool.query(
-      "SELECT * FROM ventas ORDER BY fecha DESC"
+  const ventasResult = await pool.query(
+    "SELECT * FROM ventas ORDER BY fecha DESC"
+  );
+
+  const ventas = [];
+
+  for (const venta of ventasResult.rows) {
+    const itemsResult = await pool.query(
+      "SELECT nombre, precio, cantidad, total FROM venta_items WHERE venta_id=$1",
+      [venta.id]
     );
 
-    const ventas = [];
-
-    for (const venta of ventasResult.rows) {
-      const itemsResult = await pool.query(
-        "SELECT nombre, precio, cantidad, total FROM venta_items WHERE venta_id=$1",
-        [venta.id]
-      );
-
-      ventas.push({
-        ...venta,
-        items: itemsResult.rows
-      });
-    }
-
-    res.json(ventas);
-  } catch (error) {
-    res.status(500).json({ error: error.message });
+    ventas.push({
+      ...venta,
+      items: itemsResult.rows
+    });
   }
+
+  res.json(ventas);
 });
 
 app.delete("/ventas/:id", async (req, res) => {
   await pool.query("DELETE FROM ventas WHERE id=$1", [req.params.id]);
   res.json({ mensaje: "Venta eliminada ✅" });
 });
-// ===========================
-// OBTENER UNA SOLA VENTA (DETALLE)
-// ===========================
-app.get("/ventas/:id", async (req, res) => {
-  try {
-    const { id } = req.params;
-
-    // 1️⃣ Obtener la venta
-    const ventaResult = await pool.query(
-      "SELECT * FROM ventas WHERE id=$1",
-      [id]
-    );
-
-    if (ventaResult.rows.length === 0) {
-      return res.status(404).json({ error: "Venta no encontrada" });
-    }
-
-    // 2️⃣ Obtener sus items
-    const itemsResult = await pool.query(
-      "SELECT nombre, precio, cantidad, total FROM venta_items WHERE venta_id=$1",
-      [id]
-    );
-
-    // 3️⃣ Respuesta final
-    res.json({
-      ...ventaResult.rows[0],
-      items: itemsResult.rows
-    });
-
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
 
 // =====================
 // CITAS
 // =====================
 app.post("/citas", async (req, res) => {
-  try {
-    const { nombres, cedula, tratamiento, fecha, hora } = req.body;
+  const { nombres, cedula, tratamiento, fecha, hora } = req.body;
 
-    const result = await pool.query(
-      `INSERT INTO citas (nombres, cedula, tratamiento, fecha, hora)
-       VALUES ($1,$2,$3,$4,$5)
-       RETURNING *`,
-      [nombres, cedula, tratamiento, fecha, hora]
-    );
+  const result = await pool.query(
+    `INSERT INTO citas (nombres, cedula, tratamiento, fecha, hora)
+     VALUES ($1,$2,$3,$4,$5)
+     RETURNING *`,
+    [nombres, cedula, tratamiento, fecha, hora]
+  );
 
-    res.json(result.rows[0]);
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
+  res.json(result.rows[0]);
 });
 
 app.get("/citas", async (_, res) => {
-  try {
-    const result = await pool.query(
-      "SELECT * FROM citas ORDER BY fecha, hora"
-    );
-    res.json(result.rows);
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
+  const result = await pool.query(
+    "SELECT * FROM citas ORDER BY fecha, hora"
+  );
+  res.json(result.rows);
 });
 
 app.delete("/citas/:id", async (req, res) => {
